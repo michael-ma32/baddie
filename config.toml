@@ -1,0 +1,85 @@
+# Companies scanned in addition to YC. Add any company with a public job board.
+# ats is one of: ashby, greenhouse, lever, workable. slug is the name in the job board URL.
+watchlist = [
+    { name = "Affirm", ats = "greenhouse", slug = "affirm" },
+    { name = "Airbnb", ats = "greenhouse", slug = "airbnb" },
+    { name = "BitGo", ats = "greenhouse", slug = "bitgo" },
+    { name = "Block", ats = "greenhouse", slug = "block" },
+    { name = "Betterment", ats = "greenhouse", slug = "betterment" },
+    { name = "Brex", ats = "greenhouse", slug = "brex" },
+    { name = "Carta", ats = "greenhouse", slug = "carta" },
+    { name = "Chime", ats = "greenhouse", slug = "chime" },
+    { name = "Clear Street", ats = "greenhouse", slug = "clearstreet" },
+    { name = "Cockroach Labs", ats = "greenhouse", slug = "cockroachlabs" },
+    { name = "Coinbase", ats = "greenhouse", slug = "coinbase" },
+    { name = "Databricks", ats = "greenhouse", slug = "databricks" },
+    { name = "Datadog", ats = "greenhouse", slug = "datadog" },
+    { name = "DoorDash", ats = "greenhouse", slug = "doordashusa" },
+    { name = "Elastic", ats = "greenhouse", slug = "elastic" },
+    { name = "FanDuel", ats = "greenhouse", slug = "fanduel" },
+    { name = "Gemini", ats = "greenhouse", slug = "gemini" },
+    { name = "Justworks", ats = "greenhouse", slug = "justworks" },
+    { name = "Klaviyo", ats = "greenhouse", slug = "klaviyo" },
+    { name = "MongoDB", ats = "greenhouse", slug = "mongodb" },
+    { name = "Notion", ats = "ashby", slug = "notion" },
+    { name = "Okta", ats = "greenhouse", slug = "okta" },
+    { name = "Palantir", ats = "lever", slug = "palantir" },
+    { name = "Pinterest", ats = "greenhouse", slug = "pinterest" },
+    { name = "Plaid", ats = "ashby", slug = "plaid" },
+    { name = "Point72", ats = "greenhouse", slug = "point72" },
+    { name = "Ramp", ats = "ashby", slug = "ramp" },
+    { name = "Reddit", ats = "greenhouse", slug = "reddit" },
+    { name = "Robinhood", ats = "greenhouse", slug = "robinhood" },
+    { name = "Roblox", ats = "greenhouse", slug = "roblox" },
+    { name = "Samsara", ats = "greenhouse", slug = "samsara" },
+    { name = "Snowflake", ats = "ashby", slug = "snowflake" },
+    { name = "SoFi", ats = "greenhouse", slug = "sofi" },
+    { name = "Spotify", ats = "lever", slug = "spotify" },
+    { name = "Squarespace", ats = "greenhouse", slug = "squarespace" },
+    { name = "Toast", ats = "greenhouse", slug = "toast" },
+    { name = "Twilio", ats = "greenhouse", slug = "twilio" },
+    { name = "Upstart", ats = "greenhouse", slug = "upstart" },
+    { name = "Wealthfront", ats = "lever", slug = "wealthfront" },
+    { name = "Yext", ats = "greenhouse", slug = "yext" },
+    { name = "Zocdoc", ats = "greenhouse", slug = "zocdoc" },
+]
+
+[budget]
+# Local hard stop for each calendar month. It resets on the 1st. Also keep auto-reload OFF in the Claude Console.
+monthly_limit_usd = 20.00
+
+[search]
+# Postings older than this are skipped. After a day, they already have hundreds of applicants.
+# A posting with no date counts from when BADDIE first saw it.
+max_job_age_hours = 24
+# A YC company with at most this many people counts as a startup. Startups are scored, shown, and prepared first.
+startup_max_team_size = 500
+max_scores_per_run = 100
+# Read new jobs on YC's own job board (Work at a Startup), where many YC companies post jobs that appear nowhere else.
+yc_job_board = true
+min_score_to_show = 60
+include_non_us = false
+# Jobs whose posted pay tops out below this are skipped. Jobs with no posted pay are kept.
+min_salary = 160000
+
+[leads]
+# Startups to contact directly: posts in Hacker News' monthly "Who is hiring?" thread, and companies in the
+# newest YC batches that have no job board yet. BADDIE drafts a message to the founder. You send it.
+hacker_news = true
+# How many of the newest YC batches to watch. Their companies with a job board join the regular scan.
+yc_batches = 3
+# Cold messages to new YC companies with no job board BADDIE can read. Off: there is no job posting behind them.
+yc_messages = false
+min_score = 60
+# A YC company not listed as hiring must reach this score instead. Scores stop at 100, so 101 turns these drafts off.
+min_score_not_hiring = 101
+# A YC company smaller than this gets a message only if YC lists it as hiring. 0 turns this off.
+min_team_size = 3
+
+[application]
+# "any" drafts a letter when the form has a cover letter field. "required" only when it is mandatory.
+cover_letters = "any"
+
+[models]
+screen = "claude-haiku-5-5"
+tailor = "claude-opus-5-5"

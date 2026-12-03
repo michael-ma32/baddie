@@ -1,0 +1,11 @@
+# Secrets and personal data never leave this machine via git
+.env
+private/
+data/
+*.pdf
+*.docx
+
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
