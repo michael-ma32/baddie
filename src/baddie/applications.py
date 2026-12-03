@@ -108,6 +108,7 @@ def build_package(conn, config, client, job, resumes: dict, vocab: set[str], tra
     other = resumes["fullstack" if track == "backend" else "backend"]
     limit, model = config["budget"]["monthly_limit_usd"], config["models"]["tailor"]
     outcome = tailor.tailor(conn, client, model, limit, resumes[track], job, vocab, other)
+    outcome["resume"] = tailor.with_relocation(outcome["resume"], job["location"], facts)
     person = resumes[track]["name"].title().replace(" ", "_")
     resume_path = folder / f"{person}_Resume.pdf"
     pages = resume_doc.render(outcome["resume"], resume_path)

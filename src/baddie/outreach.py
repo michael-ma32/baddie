@@ -75,11 +75,12 @@ def quoted(quote: str, description: str) -> bool:
     return bool(plain(quote)) and plain(quote) in plain(description)
 
 
-def candidate_details(facts: dict) -> str:
+def candidate_details(facts: dict, location: str | None = None) -> str:
     """Location and work authorization, which posts often ask for and the resume does not say."""
     parts = []
     if facts.get("location"):
-        parts.append(f"based in {facts['location']}")
+        moving = f", relocating to {facts['relocating_to']}" if tailor.relocating_for(location, facts) else ""
+        parts.append(f"based in {facts['location']}{moving}")
     if facts.get("us_citizen"):
         parts.append("US citizen, no sponsorship needed")
     elif facts.get("authorized_to_work_in_us"):
@@ -111,7 +112,7 @@ def draft(conn, client, model: str, limit_usd: float, resume: dict, lead, lackin
     lacking = not_covered(lacking, projects)
     if lacking:
         content += f"\n\nThe candidate does not have: {', '.join(sorted(lacking))}."
-    details = candidate_details(facts or {})
+    details = candidate_details(facts or {}, lead["location"])
     if details:
         content += f"\n\nCandidate details. Mention them only if the post asks applicants for them, and otherwise leave them out: {details}"
     cost, problems, asks = 0.0, [], []
@@ -205,7 +206,7 @@ def prepare(conn, config, client, lead, resumes: dict, vocab: set[str], facts: d
     folder = root / folder_name(lead)
     folder.mkdir(parents=True, exist_ok=True)
     resume_path = folder / f"{base['name'].title().replace(' ', '_')}_Resume.pdf"
-    pages = resume_doc.render(outcome["resume"], resume_path)
+    pages = resume_doc.render(tailor.with_relocation(outcome["resume"], lead["location"], facts), resume_path)
     (folder / "resume_review.md").write_text(
         tailor.review_markdown(lead, track, outcome, "Not needed: this is a direct message."), encoding="utf-8")
     (folder / "message.md").write_text(message_markdown(lead, message, facts, resume_path.name, pages), encoding="utf-8")

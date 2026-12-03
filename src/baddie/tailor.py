@@ -21,6 +21,25 @@ CHARS_PER_LINE = 92
 
 NUMBER = re.compile(r"(?<![A-Za-z0-9.])\d+(?:[.,]\d+)*(?:%|ms|[MK]\b)?\+?")
 WORD = re.compile(r"[A-Za-z][A-Za-z0-9+#./-]*[A-Za-z0-9+#]|[A-Za-z]")
+NEW_YORK = re.compile(r"new york|\bnyc\b|manhattan|brooklyn", re.I)
+
+
+def relocating_for(location: str | None, facts: dict) -> bool:
+    """True when the job is in the city the candidate is moving to, so the move is worth saying."""
+    target = (facts or {}).get("relocating_to")
+    if not target or not location:
+        return False
+    if target.lower() == "new york":
+        return bool(NEW_YORK.search(location))
+    return target.lower() in location.lower()
+
+
+def with_relocation(resume: dict, location: str | None, facts: dict) -> dict:
+    """Adds "(relocating to X)" after the city in the contact line, only for jobs in X."""
+    if not relocating_for(location, facts) or not resume.get("contact"):
+        return resume
+    city, sep, rest = resume["contact"].partition(" | ")
+    return {**resume, "contact": f"{city} (relocating to {facts['relocating_to']}){sep}{rest}"}
 PARTS = re.compile(r"[/.\-]")
 # Different names for the same skill, so a resume is not reported as missing it.
 KEYWORD_ALIASES = {

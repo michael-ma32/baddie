@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from baddie import applications, db, leads, outreach, sources
+from baddie import applications, db, leads, outreach, sources, tailor
 
 SEARCH = {"include_non_us": False, "max_job_age_hours": 24, "min_salary": 160_000}
 
@@ -400,3 +400,15 @@ def test_candidate_details_for_posts_that_ask():
     facts = {"location": "New York, NY", "us_citizen": True}
     assert outreach.candidate_details(facts) == "based in New York, NY; US citizen, no sponsorship needed."
     assert outreach.candidate_details({}) == ""
+
+
+def test_relocation_is_mentioned_only_for_jobs_in_that_city():
+    facts = {"location": "San Jose, CA", "relocating_to": "New York", "us_citizen": True}
+    assert outreach.candidate_details(facts, "NYC (Midtown)") == (
+        "based in San Jose, CA, relocating to New York; US citizen, no sponsorship needed.")
+    assert outreach.candidate_details(facts, "San Francisco, CA").startswith("based in San Jose, CA;")
+    resume = {"contact": "San Jose, CA | me@example.com"}
+    assert tailor.with_relocation(resume, "New York, NY", facts)["contact"] == (
+        "San Jose, CA (relocating to New York) | me@example.com")
+    assert tailor.with_relocation(resume, "Remote", facts) is resume
+    assert tailor.with_relocation(resume, "New York, NY", {}) is resume
