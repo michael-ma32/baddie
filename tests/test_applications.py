@@ -529,6 +529,22 @@ def test_daily_list_sections(tmp_path):
     assert "## Skipped today (1)" in applications.daily_list(conn, datetime.now(UTC).astimezone().date())
 
 
+def test_daily_list_shows_api_spend(tmp_path):
+    conn = make_db(tmp_path)
+    today = datetime.now(UTC)
+    conn.execute("INSERT INTO usage VALUES (?, 'claude-haiku-5-5', 1, 1, 0.25)", (today.isoformat(),))
+    conn.execute("INSERT INTO usage VALUES (?, 'claude-opus-5-5', 1, 1, 1.5)", (today.isoformat(),))
+    earlier = datetime.fromisoformat(db.month_start()) + timedelta(minutes=1)
+    if earlier.astimezone().date() != today.astimezone().date():
+        conn.execute("INSERT INTO usage VALUES (?, 'claude-opus-5-5', 1, 1, 2.0)", (earlier.isoformat(),))
+    last_month = datetime.fromisoformat(db.month_start()) - timedelta(days=1)
+    conn.execute("INSERT INTO usage VALUES (?, 'claude-opus-5-5', 1, 1, 9.0)", (last_month.isoformat(),))
+    month = 1.75 if earlier.astimezone().date() == today.astimezone().date() else 3.75
+    text = applications.daily_list(conn, today.astimezone().date(), budget_usd=20)
+    assert f"API spend: $1.75 today, ${month:.2f} this month of your $20.00 monthly budget." in text
+    assert "API spend: $0.00 today" in applications.daily_list(make_db(tmp_path / "empty"))
+
+
 def test_daily_list_separates_packages_below_the_cutoff(tmp_path):
     conn = make_db(tmp_path)
     conn.execute("UPDATE jobs SET score = 45 WHERE id = 'a'")

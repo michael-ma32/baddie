@@ -242,7 +242,7 @@ def min_score() -> int:
 def save_daily_list(conn) -> Path:
     path = DAILY_PATH / f"{datetime.now().astimezone():%Y-%m-%d}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(applications.daily_list(conn, min_score=min_score()), encoding="utf-8")
+    path.write_text(applications.daily_list(conn, min_score=min_score(), budget_usd=load_config()["budget"]["monthly_limit_usd"]), encoding="utf-8")
     return path
 
 
@@ -385,7 +385,8 @@ def cmd_leads(conn, config, args) -> None:
 
 
 def cmd_today(conn, config, args) -> None:
-    print(applications.daily_list(conn, min_score=config["search"]["min_score_to_show"]))
+    print(applications.daily_list(conn, min_score=config["search"]["min_score_to_show"],
+                                  budget_usd=config["budget"]["monthly_limit_usd"]))
     print(f"Saved to {save_daily_list(conn)}")
 
 

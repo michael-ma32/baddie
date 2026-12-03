@@ -293,7 +293,16 @@ def is_today(stamp: str | None, today=None) -> bool:
     return moment.astimezone().date() == (today or datetime.now().astimezone().date())
 
 
-def daily_list(conn, today=None, min_score: int | None = None) -> str:
+def spend_line(conn, day, budget_usd: float | None = None) -> str:
+    """What Claude calls cost today and this month, from the same usage table the budget cap counts."""
+    rows = conn.execute("SELECT ts, cost_usd FROM usage WHERE ts >= ?", (db.month_start(),)).fetchall()
+    month = sum(row["cost_usd"] for row in rows)
+    today = sum(row["cost_usd"] for row in rows if is_today(row["ts"], day))
+    budget = f" of your ${budget_usd:.2f} monthly budget" if budget_usd else ""
+    return f"API spend: ${today:.2f} today, ${month:.2f} this month{budget}."
+
+
+def daily_list(conn, today=None, min_score: int | None = None, budget_usd: float | None = None) -> str:
     """Packages whose score has since fallen below min_score, for example after a rescore, get their own section."""
     rows = conn.execute(
         """SELECT a.*, j.company, j.title, j.url, j.score FROM applications a JOIN jobs j ON j.id = a.job_id
@@ -307,7 +316,8 @@ def daily_list(conn, today=None, min_score: int | None = None) -> str:
     ready = [r for r in rows if r["status"] == "ready" and r not in below]
     skipped = [r for r in rows if r["status"] == "skipped" and is_today(r["updated_at"], day)]
     lines = [f"# BADDIE daily list: {day:%A, %B} {day.day}, {day.year}", "",
-             f"{len(applied)} applied today, {len(needs)} need you, {len(ready)} ready to review, {len(below)} below your cutoff, {len(skipped)} skipped today.", ""]
+             f"{len(applied)} applied today, {len(needs)} need you, {len(ready)} ready to review, {len(below)} below your cutoff, {len(skipped)} skipped today.", "",
+             spend_line(conn, day, budget_usd), ""]
 
     def entry(row) -> str:
         return f"- **{row['company']}**, {row['title']} (score {row['score']}): {row['url']}"
