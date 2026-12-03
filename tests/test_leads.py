@@ -63,6 +63,8 @@ def test_profiles_are_looked_up_only_for_new_in_scope_posts_without_an_email(tmp
     ("Cologne, Germany | UMH | Product Engineer | Full-time", "UMH", "Product Engineer"),
     ("Full-Time | PostHog | SRE, Product Manager, Backend Engineer | REMOTE", "PostHog", "SRE, Backend Engineer"),
     ("MixRank (YC S11) | Software Engineers | 100% Remote", "MixRank (YC S11)", "Software Engineers"),
+    ("Taskade ( https://www.taskade.com ) | Full Stack Engineer | Remote", "Taskade", "Full Stack Engineer"),
+    ("Zoo -- https://zoo.dev/ -- Los Angeles (hybrid) | Software Engineer", "Zoo", "Software Engineer"),
 ])
 def test_hn_company_and_roles(header, company, title):
     lead = leads.parse_hn_post(post(header), SEARCH)
@@ -229,6 +231,19 @@ def test_interest_sentence_must_come_from_the_post():
     invented = {"subject": "Backend help", "interest_source": "a beautiful design system"}
     assert any("interest" in p for p in outreach.message_problems(invented, good, post))
     assert any("interest" in p for p in outreach.message_problems({"subject": "Backend help"}, good, post))
+
+
+def test_greeting_drops_notes_in_parentheses():
+    assert outreach.greeting_name("Thunder Compute (YC S24)") == "Thunder Compute"
+    assert outreach.greeting_name("Acme") == "Acme"
+    assert leads.clean_company("https://huq.io/") == "https://huq.io/"
+
+
+def test_vague_interest_is_not_a_reason():
+    post = "We're building a real-time sync engine."
+    vague = ["It's close to what I build at work. " + "word " * 45, "word " * 50]
+    result = {"subject": "Backend help", "interest_source": "real-time sync engine"}
+    assert any("not a reason" in p for p in outreach.message_problems(result, vague, post))
 
 
 def test_greeting_name_must_appear_in_the_post():

@@ -13,6 +13,9 @@ MAX_DESCRIPTION_CHARS = 12000
 ATTEMPTS = 2
 MIN_WORDS, MAX_WORDS = 50, 150
 MAX_SUBJECT_WORDS = 10
+VAGUE_LINK = re.compile(r"\b(?:close to|similar to|related to|in line with|aligns? with|aligned with|lines up with)\s+"
+                        r"(?:what|the (?:work|kind|sort)|my|the things?)\b", re.I)
+PARENTHETICAL = re.compile(r"\s*\([^)]*\)")
 
 SCHEMA = {
     "type": "object",
@@ -37,7 +40,7 @@ Return a subject line of at most 8 words and the body in 2 short paragraphs tota
 Write it like a quick, real note, not a pitch:
 - Start with who the candidate is in one plain sentence, such as their role and years of experience, and what they are writing about. If the text names an open role, name it once.
 - Then one or two sentences on the most relevant thing they've done, tied to what the post says the team needs.
-- Include exactly one sentence on why this company's work interests the candidate. Pick one specific thing the text says the company is building or a specific problem it describes, name it in a few plain words, and give a concrete reason tied to something specific the candidate has built, at work or in a side project. It is a reason, not praise: do not describe the product back, compliment it, or announce feelings. Put it in the second paragraph, never as the opening. Copy the words from the company text that this sentence is about into interest_source, exactly as written.
+- Include one or two sentences on why this company's work interests the candidate. Pick one specific thing the text says the company is building or a specific problem it names, in a few plain words. Then give the reason: the concrete technical problem inside that work which the candidate has already solved in something they built, at work or in a side project, and what they built for it. Name the shared problem itself, for example keeping permissions consistent across many services, syncing a large directory without overloading it, or checking model output in code before trusting it. Saying the work is "close to", "similar to", or "related to" what they do is not a reason. It is not praise either: do not describe the product back, compliment it, or announce feelings. Put it in the second paragraph, never as the opening. Copy the words from the company text that this is about into interest_source, exactly as written.
 - If the post asks applicants to include something, such as their location, work authorization, or an example, include it briefly and plainly. Use the candidate details given.
 - End with one short, low-pressure line that leaves the next step to the reader, for example that the resume is attached and they'd be glad to talk if it seems like a fit. Vary the wording.
 Set recipient_first_name only when the text says who wrote it, such as "I'm Adriaan, the founder". Otherwise leave it empty.
@@ -59,6 +62,10 @@ def message_problems(result: dict, paragraphs: list[str], description: str | Non
     if description is not None and paragraphs and not quoted(result.get("interest_source", ""), description):
         problems.append("Base the interest sentence on something the company text actually says, and copy those "
                         "exact words into interest_source.")
+    vague = VAGUE_LINK.search(" ".join(paragraphs))
+    if vague:
+        problems.append(f"\"{vague.group()}\" is not a reason. Name the technical problem the company's work shares "
+                        "with something the candidate built.")
     count = words(paragraphs)
     if not MIN_WORDS <= count <= MAX_WORDS:
         problems.append(f"The body is {count} words. Keep it between {MIN_WORDS} and {MAX_WORDS}.")
@@ -66,6 +73,11 @@ def message_problems(result: dict, paragraphs: list[str], description: str | Non
     if not subject or len(subject.split()) > MAX_SUBJECT_WORDS:
         problems.append(f"The subject must be 1 to {MAX_SUBJECT_WORDS} words.")
     return problems
+
+
+def greeting_name(company: str) -> str:
+    """The company as people say it: "Thunder Compute (YC S24)" is greeted as "Thunder Compute"."""
+    return PARENTHETICAL.sub("", company).strip() or company
 
 
 def recipient(result: dict, description: str) -> str:
@@ -186,7 +198,7 @@ def message_markdown(lead, message: dict, facts: dict, resume_name: str = "", pa
                   if message.get("personal") else "No draft passed the checks, so write this one yourself:", ""]
         lines += [f"- {problem}" for problem in message["problems"]]
         return "\n".join(lines) + "\n"
-    lines += [f"Subject: {message['subject']}", "", f"Hi {message['name'] or lead['company'] + ' team'},", ""]
+    lines += [f"Subject: {message['subject']}", "", f"Hi {message['name'] or greeting_name(lead['company']) + ' team'},", ""]
     for paragraph in message["paragraphs"]:
         lines += [paragraph, ""]
     lines += ["Best,", *signature(facts)]

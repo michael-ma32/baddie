@@ -84,10 +84,19 @@ def split_roles(part: str) -> list[str]:
     return [role.strip() for role in ROLE_SEPARATORS.split(part) if role.strip()]
 
 
+def clean_company(name: str) -> str:
+    """Drops links from a company name: "Taskade ( https://www.taskade.com )" is "Taskade", and
+    "Zoo -- https://zoo.dev/ -- Los Angeles" is "Zoo". A name that is only a link is kept as it was."""
+    text = re.sub(r"\(\s*\)", "", re.sub(r"https?://\S+|www\.\S+", "", name))
+    first = re.split(r"\s+(?:--|[-–—])\s+", text.strip(), maxsplit=1)[0]
+    cleaned = " ".join(first.split()).strip(" -–—:,")
+    return cleaned or name
+
+
 def hn_company(header: list[str]) -> tuple[str, list[str]]:
     """The company is usually first, but some posts open with a role or a city."""
     company = next((part for part in header if not is_detail(part)), header[0])
-    return company, [part for part in header if part is not company]
+    return clean_company(company), [part for part in header if part is not company]
 
 
 def us_rank(place: str) -> int | None:
