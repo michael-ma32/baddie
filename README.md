@@ -2,7 +2,17 @@
 
 **Backend Applicant Desperately Demanding Income & Employment**
 
-BADDIE finds newly posted software engineering jobs, ranks them against your background, and prepares a tailored resume, cover letter, and application answers. It fills the form in a browser, and you review it and click Submit.
+BADDIE is the LLM agent pipeline I built for my own job search, and I run it every day. Twice a day it scans hundreds of company job boards (Ashby, Greenhouse, Lever, Workable), YC's job board, and Hacker News "Who is hiring?" threads for software engineering jobs posted in the last 24 hours. Claude scores each one against my profile. For the best matches, a stronger model tailors my resume and drafts a cover letter, the application answers, or a short email to the founder. BADDIE then fills the application in a real browser and stops. I review everything and click Submit myself.
+
+**How it's built**
+
+- **Deterministic filters before the model.** Title, location, age, and salary rules drop most postings for free, so Claude only scores jobs that could fit. A cheap model scores and a stronger model writes (Haiku and Opus, set in `config.toml`). Every response uses structured JSON output against a schema.
+- **Model output is checked in code.** Resume rewrites that change a metric or add a skill I don't have are rejected. Cover letters and founder emails are checked for numbers or experience not on the resume, and for scripted phrasing. When a check fails, the model gets the specific problems back and tries again. If it still fails, nothing is used.
+- **It never submits.** Playwright fills the form, but a network rule blocks any request that would submit the application, so a stray click can't send it. Legal attestations, and personal questions without a saved answer, go to a list for me to handle.
+- **Built to run unattended.** The OS scheduler starts it (Task Scheduler on Windows, launchd on Mac), and it exits when the run is done. A lock prevents overlapping runs, missed runs catch up after sign-in, and token spend is tracked against a monthly budget. When credits run out or the API key fails, it stops cleanly and sends a notification.
+- **Python, SQLite, asyncio + httpx for concurrent board scans, and 300+ tests.**
+
+The rest of this README is the operating manual I wrote for myself. Personal data (my profile, saved answers, and generated applications) lives in gitignored folders and isn't in the repo.
 
 ## Daily workflow
 
