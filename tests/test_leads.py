@@ -221,6 +221,16 @@ def test_message_checks():
     assert any("words" in p for p in problems) and any("subject" in p for p in problems)
 
 
+def test_interest_sentence_must_come_from_the_post():
+    good = ["word " * 50, "word " * 50]
+    post = "We're building a real-time sync engine for offline-first apps."
+    sourced = {"subject": "Backend help", "interest_source": "real-time sync engine"}
+    assert outreach.message_problems(sourced, good, post) == []
+    invented = {"subject": "Backend help", "interest_source": "a beautiful design system"}
+    assert any("interest" in p for p in outreach.message_problems(invented, good, post))
+    assert any("interest" in p for p in outreach.message_problems({"subject": "Backend help"}, good, post))
+
+
 def test_greeting_name_must_appear_in_the_post():
     assert outreach.recipient({"recipient_first_name": "Dana"}, "I'm Dana, CTO.") == "Dana"
     assert outreach.recipient({"recipient_first_name": "Sam"}, "I'm Dana, CTO.") == ""
@@ -245,6 +255,7 @@ POST = "We track supply chains. Email Leo \u2013 we\u2019d strongly prefer it if
 
 def draft_result(**extra) -> dict:
     return {"subject": "Backend help", "recipient_first_name": "", "paragraphs": ["word " * 50, "word " * 50],
+            "interest_source": "We track supply chains",
             "personal_message_request": "", "application_instructions": [], **extra}
 
 

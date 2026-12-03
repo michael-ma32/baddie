@@ -20,21 +20,24 @@ SCHEMA = {
         "subject": {"type": "string"},
         "recipient_first_name": {"type": "string", "description": "Empty unless the text names the person writing it"},
         "paragraphs": {"type": "array", "items": {"type": "string"}},
+        "interest_source": {"type": "string",
+                            "description": "Exact words from the company text that the interest sentence is about"},
         "personal_message_request": {"type": "string", "description": "Exact words from the post, or empty"},
         "application_instructions": {"type": "array", "items": {"type": "string"},
                                      "description": "Exact words from the post, or empty"},
     },
-    "required": ["subject", "recipient_first_name", "paragraphs", "personal_message_request",
+    "required": ["subject", "recipient_first_name", "paragraphs", "interest_source", "personal_message_request",
                  "application_instructions"],
     "additionalProperties": False,
 }
 
 INSTRUCTIONS = f"""You draft a short cold email from one software engineer to a startup's founder or hiring engineer. The engineer will review it and send it under their own name, with their resume attached.
 
-Return a subject line of at most 8 words and the body in 2 short paragraphs totaling 60 to 130 words. No greeting or sign-off, because both are added after your text.
+Return a subject line of at most 8 words and the body in 2 short paragraphs totaling 70 to 140 words. No greeting or sign-off, because both are added after your text.
 Write it like a quick, real note, not a pitch:
 - Start with who the candidate is in one plain sentence, such as their role and years of experience, and what they are writing about. If the text names an open role, name it once.
 - Then one or two sentences on the most relevant thing they've done, tied to what the post says the team needs.
+- Include exactly one sentence on why this company's work interests the candidate. Pick one specific thing the text says the company is building or a specific problem it describes, name it in a few plain words, and give a concrete reason tied to something specific the candidate has built, at work or in a side project. It is a reason, not praise: do not describe the product back, compliment it, or announce feelings. Put it in the second paragraph, never as the opening. Copy the words from the company text that this sentence is about into interest_source, exactly as written.
 - If the post asks applicants to include something, such as their location, work authorization, or an example, include it briefly and plainly. Use the candidate details given.
 - End with one short, low-pressure line that leaves the next step to the reader, for example that the resume is attached and they'd be glad to talk if it seems like a fit. Vary the wording.
 Set recipient_first_name only when the text says who wrote it, such as "I'm Adriaan, the founder". Otherwise leave it empty.
@@ -51,8 +54,11 @@ def words(paragraphs: list[str]) -> int:
     return sum(len(p.split()) for p in paragraphs)
 
 
-def message_problems(result: dict, paragraphs: list[str]) -> list[str]:
+def message_problems(result: dict, paragraphs: list[str], description: str | None = None) -> list[str]:
     problems = []
+    if description is not None and paragraphs and not quoted(result.get("interest_source", ""), description):
+        problems.append("Base the interest sentence on something the company text actually says, and copy those "
+                        "exact words into interest_source.")
     count = words(paragraphs)
     if not MIN_WORDS <= count <= MAX_WORDS:
         problems.append(f"The body is {count} words. Keep it between {MIN_WORDS} and {MAX_WORDS}.")
@@ -133,7 +139,7 @@ def draft(conn, client, model: str, limit_usd: float, resume: dict, lead, lackin
             return {**stopped, "personal": True, "problems": [f'The post says: "{personal}"'], "asks": asks,
                     "cost": cost}
         problems = (letter_problems(paragraphs, resume, lacking, projects) + voice_problems(paragraphs, lead["company"])
-                    + message_problems(result, paragraphs))
+                    + message_problems(result, paragraphs, lead["description"]))
         if personal:  # Never draft over a possible request, even one that was not copied exactly.
             problems.insert(0, "The post may ask for a message you write yourself, so read it. "
                                "personal_message_request must be exact words from the post, or empty.")
