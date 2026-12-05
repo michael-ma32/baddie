@@ -94,9 +94,9 @@ def test_a_yc_job_gets_a_resume_and_a_note_for_yc_s_form(tmp_path, monkeypatch):
     assert "uv run baddie fill waas:acme:9" not in daily
 
 
-def test_waas_contact_is_first_founder():
-    company = {"founders": [{"name": "Christian Pickett"}, {"name": "Bera Sogut"}]}
-    assert sources.waas_contact(company) == "Christian Pickett"
+def test_waas_contact_lists_every_founder():
+    company = {"founders": [{"name": "Christian Pickett"}, {"name": " "}, {"name": "Bera Sogut"}]}
+    assert sources.waas_contact(company) == "Christian Pickett; Bera Sogut"
     assert sources.waas_contact({"founders": []}) is None
     assert sources.waas_contact({}) is None
 
@@ -105,3 +105,5 @@ def test_yc_greeting_uses_founder_or_team():
     from baddie.applications import yc_greeting
     assert yc_greeting({"company": "Orthogonal", "contact": "Christian Pickett"}) == "Hi Christian,"
     assert yc_greeting({"company": "Orthogonal", "contact": None}) == "Hi Orthogonal team,"
+    assert yc_greeting({"company": "Poka", "contact": "Andrew Bass; Malay Shah"}) == "Hi Andrew and Malay,"
+    assert yc_greeting({"company": "X", "contact": "Ann Lee; Bo Kim; Cy Park"}) == "Hi Ann, Bo, and Cy,"

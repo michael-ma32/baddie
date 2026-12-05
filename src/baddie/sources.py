@@ -145,10 +145,10 @@ class Throttle:
 
 
 def waas_contact(company: dict) -> str | None:
-    """The first founder YC lists. YC's apply box says to reach out to one founder, usually this one."""
-    founders = company.get("founders") or []
-    name = (founders[0].get("name") or "").strip() if founders and isinstance(founders[0], dict) else ""
-    return name or None
+    """Every founder YC lists, joined by "; ". YC's apply box names one founder to reach out to, but only when
+    signed in, and it is not always the first one listed, so the note greets them all."""
+    names = [(f.get("name") or "").strip() for f in company.get("founders") or [] if isinstance(f, dict)]
+    return "; ".join(name for name in names if name) or None
 
 
 def parse_waas_job(number: int, props: dict) -> Job | None:

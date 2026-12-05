@@ -148,20 +148,26 @@ def build_package(conn, config, client, job, resumes: dict, vocab: set[str], tra
             "resume": resume_path, "pages": pages}
 
 
-def contact_first_name(job) -> str:
+def contact_first_names(job) -> list[str]:
     contact = (job["contact"] if "contact" in job.keys() else None) or ""
-    return contact.split()[0] if contact.strip() else ""
+    return [name.split()[0] for name in contact.split(";") if name.strip()]
 
 
 def yc_greeting(job) -> str:
-    """Greets the founder YC lists first, or the team when YC lists no one."""
-    return f"Hi {contact_first_name(job) or job['company'] + ' team'},"
+    """Greets every founder YC lists, or the team when YC lists no one."""
+    names = contact_first_names(job)
+    if len(names) > 2:
+        return f"Hi {', '.join(names[:-1])}, and {names[-1]},"
+    return f"Hi {' and '.join(names) or job['company'] + ' team'},"
 
 
 def greeting_check(job) -> str:
-    if contact_first_name(job):
-        return (f"The greeting uses {job['contact']}, the first founder YC lists. If the message box says to reach out "
-                "to someone else, change the name.")
+    names = contact_first_names(job)
+    if len(names) > 1:
+        return ("The greeting names every founder YC lists, because the public page doesn't say which one gets the "
+                "message. You can trim it to the founder the message box names.")
+    if names:
+        return f"The greeting uses {job['contact']}. If the message box names someone else, change the name."
     return "YC lists no founder for this company, so the note greets the team."
 
 
