@@ -442,6 +442,7 @@ def cmd_auto(conn, config, args) -> None:
                 scheduler.notify("BADDIE run failed", f"Details are in private/logs/{log.name}")
                 raise SystemExit(1) from error
             scheduler.record_run(LAST_RUN_PATH, started)  # Only a finished run counts, so a failed one is retried.
+            print(f"Daily list: {save_daily_list(conn)}")  # Written even on a quiet day, so every day has one.
             new_matches, new_packages, new_drafts = (
                 after - start for after, start in zip(count_matches(conn, config), before))
             print(f"Run finished: {new_matches} new matches, {new_packages} packages prepared, "
