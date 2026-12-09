@@ -105,6 +105,8 @@ def is_yc_job(job_id: str) -> bool:
 
 def build_package(conn, config, client, job, resumes: dict, vocab: set[str], track: str, folder: Path,
                   facts: dict) -> dict:
+    if is_yc_job(job["id"]):
+        return build_yc_package(conn, config, client, job, resumes[track], track, folder, facts, vocab)
     other = resumes["fullstack" if track == "backend" else "backend"]
     limit, model = config["budget"]["monthly_limit_usd"], config["models"]["tailor"]
     outcome = tailor.tailor(conn, client, model, limit, resumes[track], job, vocab, other)
@@ -112,8 +114,6 @@ def build_package(conn, config, client, job, resumes: dict, vocab: set[str], tra
     person = resumes[track]["name"].title().replace(" ", "_")
     resume_path = folder / f"{person}_Resume.pdf"
     pages = resume_doc.render(outcome["resume"], resume_path)
-    if is_yc_job(job["id"]):
-        return build_yc_package(conn, config, client, job, track, folder, facts, outcome, resume_path, pages)
 
     form = forms.read_form(job["id"], job["url"])
     note, letter_cost, letter_path = prepare_letter(conn, config, client, job, form, outcome, folder, person,
@@ -171,14 +171,15 @@ def greeting_check(job) -> str:
     return "YC lists no founder for this company, so the note greets the team."
 
 
-def build_yc_package(conn, config, client, job, track: str, folder: Path, facts: dict, outcome: dict,
-                     resume_path: Path, pages: int) -> dict:
-    """A YC job: the tailored resume and a short note to the founder, which you paste into YC's form."""
+def build_yc_package(conn, config, client, job, base: dict, track: str, folder: Path, facts: dict,
+                     vocab: set[str]) -> dict:
+    """A YC job: a short note to the founder, which you paste into YC's form. YC sends the resume on your YC profile
+    with every application and has no upload for one job, so no resume is tailored."""
     limit, model = config["budget"]["monthly_limit_usd"], config["models"]["tailor"]
-    lacking = set(outcome["lacking"])
+    lacking = tailor.forbidden_terms(job["description"], [], vocab)
     try:
-        message = outreach.draft(conn, client, model, limit, outcome["resume"], {**dict(job), "source": "waas",
-                                                                                 "hiring": 1}, lacking, facts)
+        message = outreach.draft(conn, client, model, limit, base, {**dict(job), "source": "waas", "hiring": 1},
+                                 lacking, facts)
     except tailor.TailorError as error:
         message = {"paragraphs": None, "problems": [str(error)], "cost": 0.0}
     reasons = [f"Apply on YC's job board with your YC account: {job['url']}"]
@@ -189,25 +190,21 @@ def build_yc_package(conn, config, client, job, track: str, folder: Path, facts:
     else:
         note = "\n\n".join([yc_greeting(job), *message["paragraphs"],
                             "Best,\n" + "\n".join(outreach.signature(facts))])
-    if pages > 1:
-        reasons.append(f"Resume is {pages} pages")
     (folder / "note.md").write_text(
         f"# Note to the founder: {job['title']} at {job['company']}\n\n"
         f"Apply here, signed in with your YC account: {job['url']}\n"
-        f"Paste this into the message box, attach {resume_path.name}, and answer any other questions yourself.\n"
+        f"Paste this into the message box and answer any other questions yourself. YC sends the resume on your "
+        f"YC profile; this note was written from your {track} resume.\n"
         f"{greeting_check(job)}\n\n"
         f"---\n\n{note}\n", encoding="utf-8")
-    review = tailor.review_markdown(job, track, outcome, "Not used: YC's form takes a short note instead (note.md).")
-    (folder / "review.md").write_text(review, encoding="utf-8")
     (folder / "application.json").write_text(json.dumps({
         "job_id": job["id"], "company": job["company"], "title": job["title"], "url": job["url"],
-        "resume": resume_path.name, "cover_letter": None, "note": "note.md", "plan": [],
+        "resume": None, "cover_letter": None, "note": "note.md", "plan": [],
     }, indent=1, ensure_ascii=False), encoding="utf-8")
     record(conn, job["id"], "needs_you", folder.name, reasons)
-    outcome["cost"] += message["cost"]
     return {"status": "needs_you", "folder": folder, "reasons": reasons,
-            "note": "Drafted note.md, a short note to the founder for YC's form.", "outcome": outcome,
-            "resume": resume_path, "pages": pages}
+            "note": "Drafted note.md, a short note to the founder for YC's form.", "outcome": {"cost": message["cost"]},
+            "resume": None, "pages": 0}
 
 
 def carry_over_drafts(plan: list, old_plan: list[dict]) -> None:
@@ -337,7 +334,7 @@ def daily_list(conn, today=None, min_score: int | None = None, budget_usd: float
         lines.append(entry(row))
         lines += [f"  - {reason}" for reason in json.loads(row["reasons"] or "[]")]
         if is_yc_job(row["job_id"]):
-            lines.append(f"  - Note and resume: private/applications/{row['folder']}/")
+            lines.append(f"  - Note: private/applications/{row['folder']}/note.md")
             lines.append(f"  - After you apply: `uv run baddie mark {row['job_id']} applied`")
         else:
             lines.append(f"  - Open it: `uv run baddie fill {row['job_id']}`")

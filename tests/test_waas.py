@@ -71,24 +71,36 @@ def test_first_run_only_finds_where_the_numbers_end(tmp_path, monkeypatch, capsy
     assert db.get_state(conn, "waas")["missed"] == [150]
 
 
-def test_a_yc_job_gets_a_resume_and_a_note_for_yc_s_form(tmp_path, monkeypatch):
+def test_a_yc_job_gets_a_note_and_no_tailored_resume(tmp_path, monkeypatch):
     conn = db.connect(tmp_path / "test.db")
     conn.execute("""INSERT INTO jobs (id, company, title, location, url, description, first_seen, last_seen, status,
                     score) VALUES ('waas:acme:9', 'Acme', 'Backend Engineer', 'NYC', 'https://yc/9', 'd', 'now',
                     'now', 'scored', 80)""")
     job = conn.execute("SELECT * FROM jobs").fetchone()
-    monkeypatch.setattr(outreach, "draft", lambda *args: {"paragraphs": ["One.", "Two."], "problems": [],
-                                                          "cost": 0.05})
-    outcome = {"resume": {}, "lacking": [], "changes": [], "found": [], "missing": [], "unworded": [],
-               "exact_before": [], "exact_after": [], "keyword_total": 0, "cost": 0.1}
+    drafted = {}
+
+    def draft(conn, client, model, limit, resume, lead, lacking, facts):
+        drafted["resume"] = resume
+        return {"paragraphs": ["One.", "Two."], "problems": [], "cost": 0.05}
+
+    def no_tailoring(*args):
+        raise AssertionError("YC jobs use the profile resume, so nothing is tailored")
+
+    monkeypatch.setattr(outreach, "draft", draft)
+    monkeypatch.setattr(applications.tailor, "tailor", no_tailoring)
     config = {"budget": {"monthly_limit_usd": 1}, "models": {"tailor": "m"}}
-    resume = tmp_path / "Test_Resume.pdf"
-    result = applications.build_yc_package(conn, config, None, job, "backend", tmp_path, {"full_name": "Test Person"},
-                                           outcome, resume, 1)
-    assert result["status"] == "needs_you" and round(outcome["cost"], 2) == 0.15
+    base = {"name": "TEST PERSON"}
+    resumes = {"backend": base, "fullstack": {"name": "TEST PERSON"}}
+    result = applications.build_package(conn, config, None, job, resumes, set(), "backend", tmp_path,
+                                        {"full_name": "Test Person"})
+    assert result["status"] == "needs_you" and result["outcome"]["cost"] == 0.05
+    assert drafted["resume"] is base and result["resume"] is None
+    assert not list(tmp_path.glob("*.pdf"))
     note = (tmp_path / "note.md").read_text(encoding="utf-8")
     assert "https://yc/9" in note and "One.\n\nTwo." in note and "Test Person" in note
-    assert json.loads((tmp_path / "application.json").read_text(encoding="utf-8"))["plan"] == []
+    assert "YC profile" in note and "attach" not in note
+    package = json.loads((tmp_path / "application.json").read_text(encoding="utf-8"))
+    assert package["plan"] == [] and package["resume"] is None
     daily = applications.daily_list(conn)
     assert "Apply on YC's job board" in daily and "uv run baddie mark waas:acme:9 applied" in daily
     assert "uv run baddie fill waas:acme:9" not in daily

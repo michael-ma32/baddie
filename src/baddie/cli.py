@@ -275,8 +275,11 @@ def cmd_prepare(conn, config, args) -> None:
             break
         outcome = result["outcome"]
         print(f"\n{job['title']} at {job['company']}: {result['status'].replace('_', ' ')}")
-        print(f"  Keywords {len(outcome['exact_before'])} -> {len(outcome['exact_after'])} of {outcome['keyword_total']}. "
-              f"Cover letter: {result['note']}")
+        if "keyword_total" in outcome:
+            print(f"  Keywords {len(outcome['exact_before'])} -> {len(outcome['exact_after'])} of "
+                  f"{outcome['keyword_total']}. Cover letter: {result['note']}")
+        else:
+            print(f"  {result['note']}")
         for reason in result["reasons"]:
             print(f"  Needs you: {reason}")
         print(f"  Cost ${outcome['cost']:.4f}. Files: {result['folder']}")
@@ -312,7 +315,7 @@ def cmd_fill(conn, config, args) -> None:
     if row["status"] == "applied":
         sys.exit("You already applied to this job.")
     if applications.is_yc_job(args.job_id):
-        sys.exit(f"Apply on YC's job board with your YC account, using the note and resume in "
+        sys.exit(f"Apply on YC's job board with your YC account, using the note in "
                  f"{APPLICATIONS_PATH / row['folder']}. Then run: uv run baddie mark {args.job_id} applied")
     package, files = applications.load_package(applications.package_folder(APPLICATIONS_PATH, row["folder"]))
     print(f"Opening {package['title']} at {package['company']}. BADDIE will not click Submit.")
