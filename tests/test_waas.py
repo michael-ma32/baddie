@@ -73,6 +73,7 @@ def test_first_run_only_finds_where_the_numbers_end(tmp_path, monkeypatch, capsy
 
 def test_a_yc_job_gets_a_note_and_no_tailored_resume(tmp_path, monkeypatch):
     conn = db.connect(tmp_path / "test.db")
+    folder = tmp_path / "nectar"  # does not exist yet, as in a real run
     conn.execute("""INSERT INTO jobs (id, company, title, location, url, description, first_seen, last_seen, status,
                     score) VALUES ('waas:acme:9', 'Acme', 'Backend Engineer', 'NYC', 'https://yc/9', 'd', 'now',
                     'now', 'scored', 80)""")
@@ -91,15 +92,15 @@ def test_a_yc_job_gets_a_note_and_no_tailored_resume(tmp_path, monkeypatch):
     config = {"budget": {"monthly_limit_usd": 1}, "models": {"tailor": "m"}}
     base = {"name": "TEST PERSON"}
     resumes = {"backend": base, "fullstack": {"name": "TEST PERSON"}}
-    result = applications.build_package(conn, config, None, job, resumes, set(), "backend", tmp_path,
+    result = applications.build_package(conn, config, None, job, resumes, set(), "backend", folder,
                                         {"full_name": "Test Person"})
     assert result["status"] == "needs_you" and result["outcome"]["cost"] == 0.05
     assert drafted["resume"] is base and result["resume"] is None
-    assert not list(tmp_path.glob("*.pdf"))
-    note = (tmp_path / "note.md").read_text(encoding="utf-8")
+    assert not list(folder.glob("*.pdf"))
+    note = (folder / "note.md").read_text(encoding="utf-8")
     assert "https://yc/9" in note and "One.\n\nTwo." in note and "Test Person" in note
     assert "YC profile" in note and "attach" not in note
-    package = json.loads((tmp_path / "application.json").read_text(encoding="utf-8"))
+    package = json.loads((folder / "application.json").read_text(encoding="utf-8"))
     assert package["plan"] == [] and package["resume"] is None
     daily = applications.daily_list(conn)
     assert "Apply on YC's job board" in daily and "uv run baddie mark waas:acme:9 applied" in daily

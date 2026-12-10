@@ -182,6 +182,7 @@ def build_yc_package(conn, config, client, job, base: dict, track: str, folder: 
                                  lacking, facts)
     except tailor.TailorError as error:
         message = {"paragraphs": None, "problems": [str(error)], "cost": 0.0}
+    folder.mkdir(parents=True, exist_ok=True)
     reasons = [f"Apply on YC's job board with your YC account: {job['url']}"]
     if message["paragraphs"] is None:
         note = "No note passed the checks, so write a short one yourself:\n\n" + \
