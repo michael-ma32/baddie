@@ -295,6 +295,7 @@ Edit `config.toml`, then run `uv run baddie refilter` if you changed a search se
 | `search.max_scores_per_run` | `100` | Maximum jobs scored per run |
 | `search.min_score_to_show` | `60` | Lowest score shown or prepared |
 | `search.min_salary` | `160000` | Skips jobs whose posted range tops out below this. Jobs with no posted pay are kept. |
+| `search.skip_companies` | `[]` | Companies whose job boards are not scanned, by name or board slug. |
 | `application.cover_letters` | `"any"` | `"any"` drafts for any cover letter field, `"required"` only when it is mandatory |
 | `leads.hacker_news` | `true` | Reads Hacker News' "Who is hiring?" thread |
 | `leads.yc_batches` | `3` | How many of the newest YC batches to watch. Companies with a job board join the regular scan. `0` turns this off. |

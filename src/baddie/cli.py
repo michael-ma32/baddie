@@ -90,7 +90,9 @@ def classify(job: sources.Job, search: dict) -> tuple[str, str | None, int | Non
 
 def cmd_scan(conn, config, args=None) -> None:
     sync_watchlist(conn, config)
-    boards = [tuple(r) for r in conn.execute("SELECT DISTINCT name, ats, slug FROM boards WHERE ats IS NOT NULL")]
+    skip = {name.lower() for name in config["search"].get("skip_companies", [])}
+    boards = [tuple(r) for r in conn.execute("SELECT DISTINCT name, ats, slug FROM boards WHERE ats IS NOT NULL")
+              if r[0].lower() not in skip and (r[2] or "").lower() not in skip]
     if not boards:
         print("No job boards yet. Run: uv run baddie discover")
         return
