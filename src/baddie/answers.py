@@ -27,9 +27,20 @@ CONFLICT = re.compile(
     r"related to (?:any|some)one|\brelatives?\b|familial|family members?|outside business|government official|"
     r"conflicts? of interest", re.I)
 NEVER_WORKED = re.compile(r"never worked|have not worked|^\s*no\b", re.I)
+# Hybrid, in-office, or in-person work, however it is asked: "comfortable with hybrid", "on-site 3 days a week".
 ONSITE = re.compile(
-    r"willing.{0,60}(?:office|on-?site|in[- ]person|hybrid)|(?:office|on-?site|in[- ]person|hybrid).{0,120}willing|"
-    r"work from (?:the|our) office", re.I)
+    r"hybrid|in[- ]office|on-?site|in[- ]person|office attendance|return to office|"
+    r"\b(?:\d|one|two|three|four|five)\b[^.?]{0,20}days?\s+(?:a|per|each)\s+week|"
+    r"work(?:ing)? (?:from|in|at) (?:the|our|an?)\b[^.?]{0,40}office", re.I)
+RELOCATE = re.compile(r"relocat", re.I)
+# Asking whether you need help moving is not asking whether you will move.
+RELOCATION_HELP = re.compile(
+    r"relocation (?:assistance|package|support|benefit|stipend|bonus|cost|expense)|"
+    r"(?:need|require)\w*\b.{0,30}relocat", re.I)
+# Legal wording a work-arrangement question still goes to the user for. "Do you acknowledge this role is hybrid?" does not.
+SERIOUS_LEGAL = re.compile(
+    r"arbitration|\bconsent\b|privacy|non-?compete|non-?solicit|confidential|terms|redact|personal information|"
+    r"interview", re.I)
 STATE = re.compile(r"\bstate\b.{0,30}(?:resid|live)|(?:resid|live).{0,30}\bstate\b|which state", re.I)
 COUNTRY = re.compile(
     r"countr(?:y|ies).{0,40}(?:resid|live|located|based|work)|(?:resid|live|located|based).{0,40}countr", re.I)
@@ -158,6 +169,18 @@ def saved_yes_no(question: Question, facts: dict, fact: str) -> str | None:
     """Yes or No from a saved fact. A fact missing from answers.toml means the user answers."""
     value = facts.get(fact)
     return None if value is None else yes_no(question, bool(value))
+
+
+def plan_arrangement(question: Question, facts: dict) -> str | None:
+    """Yes or No to working hybrid or in office, or relocating, from saved facts. None leaves it to the other rules."""
+    label = question.label
+    if SERIOUS_LEGAL.search(label) or RELOCATION_HELP.search(label):
+        return None
+    if RELOCATE.search(label):
+        return saved_yes_no(question, facts, "willing_to_relocate")
+    if ONSITE.search(label):
+        return saved_yes_no(question, facts, "willing_to_work_onsite")
+    return None
 
 
 def asks_about_past_work(label: str, company: str) -> bool:
@@ -290,6 +313,9 @@ def plan_question(question: Question, facts: dict, ai_restricted: bool, has_lett
     if DEMOGRAPHIC.search(label):
         choice = pick_option(question.options, DECLINE)
         return make("fill", choice, "Voluntary question, declined") if choice else needs("Voluntary demographic question")
+    arrangement = plan_arrangement(question, facts)
+    if arrangement:
+        return make("fill", arrangement)
     if LEGAL.search(label):
         return needs("Legal agreement or attestation, read and answer yourself")
     if MARKETING.search(label):
@@ -312,8 +338,6 @@ def plan_question(question: Question, facts: dict, ai_restricted: bool, has_lett
             return needs("You worked here before, so answer this yourself")
         choice = pick_option(question.options, NEVER_WORKED) or (yes_no(question, False) if question.kind == "yesno" else None)
         return filled(choice, "Past employment question with unusual options")
-    if ONSITE.search(label) and not re.search(r"relocat", label, re.I):
-        return filled(saved_yes_no(question, facts, "willing_to_work_onsite"), "Office or hybrid question")
     if STATE.search(label) and facts.get("state"):
         if question.kind in ("text", "long"):
             return make("fill", facts["location"] if re.search(r"\bcity\b", label, re.I) else facts["state"])

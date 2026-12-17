@@ -139,7 +139,7 @@ def test_files():
 
 
 PERSONAL_FACTS = {**FACTS, "state": "New York", "country": "United States", "us_citizen": True, "veteran": False,
-                  "willing_to_work_onsite": True, "has_conflicts_of_interest": False, "past_employers": ["Acme"],
+                  "willing_to_work_onsite": True, "willing_to_relocate": True, "has_conflicts_of_interest": False, "past_employers": ["Acme"],
                   "race": "Asian", "ethnicity_detail": "Korean", "hispanic_or_latino": False,
                   "gender": "Female", "sexual_orientation": "Heterosexual", "lgbtq": False, "has_disability": False,
                   "transgender": False, "pronouns": "She/her/hers",
@@ -301,6 +301,27 @@ def test_language_questions_that_are_not_about_spoken_languages():
     assert plan("Race", "select", options=GREENHOUSE_RACES).value == "Decline To Self Identify"
 
 
+@pytest.mark.parametrize("label", [
+    "As part of a hybrid work arrangement, are you able to work on-site at our Menlo Park office 2-3 days per week?",
+    "Are you located in San Francisco or able to relocate? We require 5 days a week in person.",
+    "Do you acknowledge that this is a hybrid role based in San Francisco, New York and/or Chicago and you will be "
+    "required to come into the office four days a week?",
+    "If based in SF, NY, or Salt Lake City, are you comfortable with a hybrid schedule (3 days a week in office)?",
+    "Working from the office at least 3 days per week is a requirement for this role. Will you be able to work from "
+    "the Plaid office associated with this role at least 3 days per week, with or without a reasonable accommodation?",
+    "In office attendance is an essential function for this role. Do you currently reside within commuting distance "
+    "or are you open to relocation to the local Snowflake office(s) designated in this post?",
+    "Are you currently located within, or planning to relocate to be within, a reasonable commute of Seattle, Washington",
+    "This is an in-person position. If you are not currently living in the NYC metropolitan area, are you willing to relocate?",
+    "Are you willing to relocate to our office?",
+    "This role is in office 5 days a week. Are you comfortable with that?",
+])
+def test_office_and_relocation_questions_answer_yes(label):
+    for kind, options in (("yesno", ()), ("select", ("Yes", "No"))):
+        item = personal(label, kind, options)
+        assert (item.action, item.value) == ("fill", "Yes"), label
+
+
 def test_personal_fact_text_answers():
     assert personal("If located in the US, in what city and state do you reside?", "text", ()).value == "New York, NY"
     assert personal("Are you related to anyone who currently works at Weave? If so, list their name", "text", ()).value == "No"
@@ -312,7 +333,12 @@ def test_personal_questions_stay_with_the_user_when_unsure():
     assert personal("Have you worked with MongoDB?", "yesno", (), company="MongoDB").action == "needs_you"
     assert personal("Describe a project related to payments", "long", ()).action == "draft"
     assert personal("Are you a US citizen eligible for security clearance?").action == "needs_you"
-    assert personal("Are you willing to relocate to our office?").action == "needs_you"
+    assert personal("Do you require relocation assistance?").action == "needs_you"
+    assert personal("Will you need relocation support to join us?").action == "needs_you"
+    no_relocate = {**PERSONAL_FACTS}
+    del no_relocate["willing_to_relocate"]
+    asked = plan_question(Question("k", "Are you willing to relocate?", "yesno", True, []), no_relocate, False, False, "X")
+    assert asked.action == "needs_you"
     no_fact = plan_question(Question("k", "Are you a US Citizen?", "select", True, ["Yes", "No"]), FACTS, False, False, "X")
     assert no_fact.action == "needs_you"
 
