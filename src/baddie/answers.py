@@ -37,6 +37,13 @@ RELOCATE = re.compile(r"relocat", re.I)
 RELOCATION_HELP = re.compile(
     r"relocation (?:assistance|package|support|benefit|stipend|bonus|cost|expense)|"
     r"(?:need|require)\w*\b.{0,30}relocat", re.I)
+ASKS_YES_NO = re.compile(r"^\s*(?:are|do|would|will|can|could|is|have)\b", re.I)
+# "When can you start?", but not a bare "Start date" from a work history section.
+START = re.compile(
+    r"earliest.{0,40}\b(?:start|begin|join)|when (?:can|could|would) you (?:start|begin|join)|"
+    r"(?:available|availability) to (?:start|begin|join)|how soon (?:can|could|would) you|"
+    r"(?:desired|earliest|preferred|potential|anticipated|expected|possible|available|ideal) start(?:ing)? date", re.I)
+TWO_WEEKS = re.compile(r"\b(?:2|two)\s*weeks?\b", re.I)
 # Legal wording a work-arrangement question still goes to the user for. "Do you acknowledge this role is hybrid?" does not.
 SERIOUS_LEGAL = re.compile(
     r"arbitration|\bconsent\b|privacy|non-?compete|non-?solicit|confidential|terms|redact|personal information|"
@@ -84,8 +91,13 @@ PERSONAL = re.compile(
 LOCATION_CHOICE = re.compile(r"location preference|preferred (?:office|location)|state or province", re.I)
 NEW_YORK_OPTION = re.compile(r"^\s*(?:nyc|new york)", re.I)
 SALARY = re.compile(r"salary|compensation|pay expectation|desired pay", re.I)
-HEARD = re.compile(r"how did you (?:hear|learn|find)|where did you (?:hear|find)", re.I)
-HEARD_OPTION = re.compile(r"career|company (?:web)?site|job board|website", re.I)
+HEARD = re.compile(
+    r"how did you (?:first )?(?:hear|learn|find|come across)|where did you (?:first )?(?:hear|find)|"
+    r"how you (?:first )?(?:found|heard|learned|came across)", re.I)
+# A follow-up such as "Please share more details about how you found us."
+HEARD_DETAILS = re.compile(r"more details|details about|elaborate|tell us more", re.I)
+# The careers page or company website before a job board, since BADDIE reads the company's own job board.
+HEARD_OPTIONS = (re.compile(r"career|company (?:web)?site|website", re.I), re.compile(r"job board", re.I))
 # A careers fair, campus event, or referral is not how BADDIE finds jobs.
 NOT_HEARD_OPTION = re.compile(r"college|campus|universit|fair|event|employee|blog|social|communit", re.I)
 CONDITIONAL = re.compile(r"^\s*if\b", re.I)
@@ -176,11 +188,22 @@ def plan_arrangement(question: Question, facts: dict) -> str | None:
     label = question.label
     if SERIOUS_LEGAL.search(label) or RELOCATION_HELP.search(label):
         return None
-    if RELOCATE.search(label):
-        return saved_yes_no(question, facts, "willing_to_relocate")
-    if ONSITE.search(label):
-        return saved_yes_no(question, facts, "willing_to_work_onsite")
-    return None
+    fact = "willing_to_relocate" if RELOCATE.search(label) else "willing_to_work_onsite" if ONSITE.search(label) else None
+    if fact is None or facts.get(fact) is None:
+        return None
+    # A text box asking "Are you open to relocation?" takes a plain Yes or No. "How many days can you come in?" does not.
+    if question.kind in ("text", "long"):
+        return ("Yes" if facts[fact] else "No") if ASKS_YES_NO.search(label) else None
+    return saved_yes_no(question, facts, fact)
+
+
+def plan_start(question: Question, facts: dict) -> str | None:
+    """The saved start-date answer for "When can you start?". None leaves it to the other rules."""
+    if not facts.get("start_date") or not START.search(question.label):
+        return None
+    if question.kind in ("text", "long"):
+        return facts["start_date"]
+    return pick_option(question.options, TWO_WEEKS)
 
 
 def asks_about_past_work(label: str, company: str) -> bool:
@@ -316,6 +339,9 @@ def plan_question(question: Question, facts: dict, ai_restricted: bool, has_lett
     arrangement = plan_arrangement(question, facts)
     if arrangement:
         return make("fill", arrangement)
+    start = plan_start(question, facts)
+    if start:
+        return make("fill", start)
     if LEGAL.search(label):
         return needs("Legal agreement or attestation, read and answer yourself")
     if MARKETING.search(label):
@@ -359,9 +385,11 @@ def plan_question(question: Question, facts: dict, ai_restricted: bool, has_lett
         return needs("Personal fact only you can confirm")
     if HEARD.search(label):
         if question.options:
-            choice = next((option for option in question.options
-                           if HEARD_OPTION.search(option) and not NOT_HEARD_OPTION.search(option)), None)
+            choice = next((option for pattern in HEARD_OPTIONS for option in question.options
+                           if pattern.search(option) and not NOT_HEARD_OPTION.search(option)), None)
             return make("fill", choice) if choice else needs("Choose how you found this job")
+        if HEARD_DETAILS.search(label) and facts.get("how_heard_details"):
+            return make("fill", facts["how_heard_details"].replace("{company}", company or "the company"))
         return make("fill", facts["how_heard"])
     if SALARY.search(label):
         if question.kind in ("text", "long"):

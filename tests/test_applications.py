@@ -139,7 +139,8 @@ def test_files():
 
 
 PERSONAL_FACTS = {**FACTS, "state": "New York", "country": "United States", "us_citizen": True, "veteran": False,
-                  "willing_to_work_onsite": True, "willing_to_relocate": True, "has_conflicts_of_interest": False, "past_employers": ["Acme"],
+                  "willing_to_work_onsite": True, "willing_to_relocate": True,
+                  "start_date": "Two weeks after accepting an offer", "has_conflicts_of_interest": False, "past_employers": ["Acme"],
                   "race": "Asian", "ethnicity_detail": "Korean", "hispanic_or_latino": False,
                   "gender": "Female", "sexual_orientation": "Heterosexual", "lgbtq": False, "has_disability": False,
                   "transgender": False, "pronouns": "She/her/hers",
@@ -244,6 +245,16 @@ def test_education_and_how_heard():
     assert personal("How did you learn about this job?", options=mongodb).value == "MongoDB Careers Page"
     weave = ["LinkedIn", "University Campus Career Fair", "Indeed", "Social Media"]
     assert personal("How did you hear about us?", options=weave).action == "needs_you"
+    trm = ["Glassdoor", "Job board (LinkedIn Jobs, Indeed, Wellfound, Builtin, etc.)", "TRM Labs Website",
+           "University career fair or campus recruiting", "Other"]
+    assert personal("How did you first learn about TRM or this role?", options=trm).value == "TRM Labs Website"
+    assert personal("Where did you find us?", options=trm[:2]).value == trm[1]
+    details = {**PERSONAL_FACTS, "how_heard_details": "I found this role on the {company} careers page."}
+    asked = plan_question(Question("k", "Please share more details about how you found us.", "text", False, []),
+                          details, False, False, "TRM Labs")
+    assert (asked.action, asked.value) == ("fill", "I found this role on the TRM Labs careers page.")
+    without = personal("Please share more details about how you found us.", "text", (), required=False)
+    assert without.value == "Company careers page"
 
 
 def test_ashby_survey_and_education_fields_are_read():
@@ -320,6 +331,32 @@ def test_office_and_relocation_questions_answer_yes(label):
     for kind, options in (("yesno", ()), ("select", ("Yes", "No"))):
         item = personal(label, kind, options)
         assert (item.action, item.value) == ("fill", "Yes"), label
+
+
+def test_relocation_text_box_answers_yes():
+    assert personal("Are you open to relocation for this role?", "text", ()).value == "Yes"
+    # A text box that does not take a yes or no is not answered from the fact.
+    assert personal("How many days a week can you work on-site?", "text", ()).action != "fill"
+
+
+@pytest.mark.parametrize("label", [
+    "What is the earliest you would want to start?",
+    "When can you start?",
+    "Desired start date",
+    "If offered the role, how soon could you join?",
+])
+def test_start_date_questions_use_the_saved_answer(label):
+    item = personal(label, "text", ())
+    assert (item.action, item.value) == ("fill", "Two weeks after accepting an offer"), label
+    choices = ("Immediately", "2 weeks", "1 month", "More than a month")
+    assert personal(label, "select", choices).value == "2 weeks", label
+    assert personal(label, "select", ("Immediately", "Within a month")).action == "needs_you", label
+
+
+def test_start_date_without_a_saved_answer_is_drafted_as_before():
+    no_start = {k: v for k, v in PERSONAL_FACTS.items() if k != "start_date"}
+    asked = plan_question(Question("k", "When can you start?", "text", True, []), no_start, False, False, "X")
+    assert asked.action == "draft"
 
 
 def test_personal_fact_text_answers():
