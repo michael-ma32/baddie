@@ -92,7 +92,8 @@ def now() -> str:
 # Columns added after the first release. Older databases get them on connect.
 ADDED_COLUMNS = {"jobs": {"contact": "TEXT"},
                  "boards": {"team_size": "INTEGER", "startup": "INTEGER NOT NULL DEFAULT 0"},
-                 "leads": {"hiring": "INTEGER", "team_size": "INTEGER", "job_board": "TEXT", "job_posted": "TEXT"}}
+                 "leads": {"hiring": "INTEGER", "team_size": "INTEGER", "job_board": "TEXT", "job_posted": "TEXT",
+                           "job_url": "TEXT"}}
 
 # True when a job (aliased j) comes from a board marked as a startup.
 IS_STARTUP = "EXISTS (SELECT 1 FROM boards b WHERE b.startup = 1 AND j.id LIKE b.ats || ':' || b.slug || ':%')"

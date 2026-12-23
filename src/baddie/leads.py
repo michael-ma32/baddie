@@ -50,6 +50,8 @@ BOARD_LINKS = (
     ("workable", re.compile(r"apply\.workable\.com/(?!j/|api/)([\w-]+)", re.I)),
     ("workable", re.compile(r"//(?!apply\.)([\w-]+)\.workable\.com", re.I)),
 )
+# What follows the board's slug when a link goes to one job, and the "..." where Hacker News cut the link.
+JOB_IN_LINK = re.compile(r"(?:/jobs|/j)?/(?!(?:jobs|j)?/?(?:[\s?#]|$))([\w-]*)(\.\.\.)?", re.I)
 ROLE_SEPARATORS = re.compile(r"\s*(?:,|;|/|&|\band\b|\n)\s*", re.I)
 BODY_ROLE_CHARS = 600
 
@@ -372,19 +374,41 @@ def board_link(*texts: str) -> tuple[str, str] | None:
     return None
 
 
-def newest_role(jobs: list) -> str | None:
-    """When the newest in-scope engineering job on a board was posted, or None when no such job has a date."""
-    dates = [filters.to_utc(job.posted_at) for job in jobs
-             if job.posted_at and filters.title_rejection(job.title) is None]
-    return max(dates) if dates else None
+def linked_jobs(board: tuple[str, str], jobs: list, *texts: str) -> list | None:
+    """The jobs on this board that the post links to, or None when it links only to the board as a whole.
+    Hacker News cuts long links short ("...4bbf-403..."), so a cut link counts only when it fits exactly one job."""
+    named, found = False, {}
+    for text in texts:
+        for ats, pattern in BOARD_LINKS:
+            for match in pattern.finditer(text or ""):
+                link = JOB_IN_LINK.match(text, match.end())
+                if (ats, match.group(1).lower()) != (board[0], board[1].lower()) or not link:
+                    continue
+                named = True
+                job_id, cut = link.group(1).lower(), link.group(2)
+                ids = {job.id.rsplit(":", 1)[-1].lower(): job for job in jobs}
+                fits = [key for key in ids if key.startswith(job_id)] if cut else [key for key in ids if key == job_id]
+                if len(fits) == 1:
+                    found[fits[0]] = ids[fits[0]]
+    return list(found.values()) if named else None
 
 
-async def check_postings(conn, http: httpx.AsyncClient, max_age_hours: float) -> tuple[int, int]:
+def newest_role(jobs: list, include_non_us: bool = False):
+    """The newest in-scope engineering job with a date, or None."""
+    dated = [job for job in jobs if job.posted_at and filters.title_rejection(job.title) is None
+             and filters.location_rank(job.location, include_non_us) is not None]
+    return max(dated, key=lambda job: filters.to_utc(job.posted_at), default=None)
+
+
+async def check_postings(conn, http: httpx.AsyncClient, max_age_hours: float,
+                         include_non_us: bool = False) -> tuple[int, int]:
     """Only the job's own posting date counts, never the Hacker News post's. For each in-scope Hacker News lead,
-    reads the careers page its post links to and saves when the newest in-scope engineering job there was posted.
+    reads the careers page its post links to and finds the newest in-scope engineering job among the ones the post
+    links to. Another job on that page never makes the post look new. A post that links only to the page as a whole
+    counts by the newest such job there. That job's title, link, and date are saved, so the draft is about that job.
     A lead is drafted only once that date is confirmed and under max_age_hours old (see to_draft).
-    A post that links to no careers page BADDIE can read can never be confirmed. It is kept only when it gives a
-    direct email address, because an email reaches a person instead of a pile, and dropped before scoring otherwise.
+    A post that links to no careers page BADDIE can read can never be confirmed, so it is dropped before scoring,
+    even when it gives a direct email address.
     A lead whose jobs are all old is dropped too, but checked again each run, since the company may post a new job.
     A careers page that cannot be read this run is left for the next run. Returns (old, no readable page)."""
     rows = conn.execute(
@@ -403,16 +427,19 @@ async def check_postings(conn, http: httpx.AsyncClient, max_age_hours: float) ->
     for row in rows:
         board = boards[row["id"]]
         if board is None:
-            if not emails(row["contact"] or ""):
-                drop(conn, row["id"], "no_job_date")
-                unreadable += 1
+            drop(conn, row["id"], "no_job_date")
+            unreadable += 1
             continue
         jobs = found.get(board)
         if jobs is None:
             continue  # The careers page could not be read this run.
-        newest = newest_role(jobs)
-        conn.execute("UPDATE leads SET job_board = ?, job_posted = ? WHERE id = ?", (board[0], newest, row["id"]))
-        if newest is None or filters.is_stale(newest, max_age_hours):
+        linked = linked_jobs(board, jobs, row["website"], row["description"])
+        role = newest_role(jobs if linked is None else linked, include_non_us)
+        posted = filters.to_utc(role.posted_at) if role else None
+        conn.execute("UPDATE leads SET job_board = ?, job_posted = ?, job_url = ?, title = COALESCE(?, title) "
+                     "WHERE id = ?", (board[0], posted, role.url if role else None, role.title if role else None,
+                                      row["id"]))
+        if posted is None or filters.is_stale(posted, max_age_hours):
             drop(conn, row["id"], "old_posting")
             old += 1
         else:  # A new job, so the lead is back in play: scored again only if it never was.
@@ -429,13 +456,10 @@ def drop(conn, lead_id: str, reason: str) -> None:
 
 def job_date_line(lead) -> str:
     """When the job behind a Hacker News post was posted, for the draft and the daily list."""
-    if lead["source"] != "hn":
+    if lead["source"] != "hn" or not lead["job_board"] or not lead["job_posted"]:
         return ""
-    if not lead["job_board"]:
-        return "Job posted: unknown. Drafted because the post gives a direct email, which reaches a person"
-    if not lead["job_posted"]:
-        return ""
-    return f"Job posted: {lead['job_posted'][:10]} on their {lead['job_board'].title()} careers page"
+    line = f"Job posted: {lead['job_posted'][:10]} on their {lead['job_board'].title()} careers page"
+    return f"{line}. Apply there: {lead['job_url']}" if lead["job_url"] else line
 
 
 def find(conn, config: dict) -> list[str]:
@@ -450,9 +474,10 @@ def find(conn, config: dict) -> list[str]:
                     title, items = await fetch_hn(http)
                     profiles = await fetch_profiles(http, authors_to_look_up(conn, items, search))
                     new, worth = add_hn(conn, items, search, profiles)
-                    old, unreadable = await check_postings(conn, http, search["max_job_age_hours"])
+                    old, unreadable = await check_postings(conn, http, search["max_job_age_hours"],
+                                                           search["include_non_us"])
                     lines.append(f"Hacker News: {title or 'no thread found'}, {len(items)} posts, {new} new. "
-                                 f"Dropped {old} whose newest job is over {search['max_job_age_hours']:g} hours old "
+                                 f"Dropped {old} whose job is over {search['max_job_age_hours']:g} hours old "
                                  f"and {unreadable} that link to no careers page BADDIE can date.")
                 except (httpx.HTTPError, ValueError) as error:
                     lines.append(f"Hacker News could not be read this run: {error}")
@@ -478,11 +503,10 @@ def find(conn, config: dict) -> list[str]:
 def to_draft(conn, min_score: int, limit: int | None, max_age_hours: float, min_team_size: int = 0,
              min_score_not_hiring: int = 0) -> list:
     """Scored leads worth a message: live Hacker News posts, then companies YC lists as hiring, then the rest.
-    A Hacker News lead needs a confirmed job on its careers page newer than max_age_hours, or, when it links to no
-    careers page BADDIE can read, a direct email (check_postings drops the rest). The post's date never counts. A YC company not listed as hiring must reach min_score_not_hiring
-    and have at least min_team_size people. One with no team size on file is kept."""
+    A Hacker News lead needs a confirmed job on its careers page newer than max_age_hours (check_postings drops
+    the rest). The post's date never counts. A YC company not listed as hiring must reach min_score_not_hiring and have at least min_team_size people. One with no team size on file is kept."""
     return conn.execute(
-        """SELECT * FROM leads WHERE status = 'scored' AND score >= ? AND (source != 'hn' OR job_posted >= ? OR (job_board IS NULL AND contact LIKE '%@%'))
+        """SELECT * FROM leads WHERE status = 'scored' AND score >= ? AND (source != 'hn' OR job_posted >= ?)
            AND (source != 'yc' OR hiring = 1
                 OR (score >= ? AND (COALESCE(team_size, 0) = 0 OR team_size >= ?)))
            ORDER BY source = 'hn' DESC, COALESCE(hiring, 0) DESC, score DESC, location_rank LIMIT ?""",

@@ -208,3 +208,8 @@ def test_workable_jobs_are_read():
     [found] = sources.parse_workable("Sumble", "sumble-inc", data)
     assert (found.id, found.title, found.location) == ("workable:sumble-inc:C30", "Software Engineer", "United States | Remote")
     assert (found.description, found.posted_at) == ("Build", "2025-08-31T23:59:59+00:00")
+
+
+def test_north_america_includes_the_us():
+    assert location_rank("North America | EMEA | Remote") == 4
+    assert location_rank("EMEA | Remote") is None

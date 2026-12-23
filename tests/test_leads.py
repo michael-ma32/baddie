@@ -388,17 +388,74 @@ def test_only_the_job_posting_date_counts(tmp_path, monkeypatch):
         return boards[(ats, slug)]
 
     monkeypatch.setattr(leads.sources, "fetch_board", fetch_board)
-    assert asyncio.run(leads.check_postings(conn, None, 24)) == (3, 1)
+    assert asyncio.run(leads.check_postings(conn, None, 24)) == (3, 2)
     rows = {r["id"]: r for r in conn.execute("SELECT * FROM leads")}
     reasons = {lead_id: (row["status"], row["filter_reason"]) for lead_id, row in rows.items()}
     assert reasons == {"hn:old": ("filtered", "old_posting"), "hn:sales": ("filtered", "old_posting"),
                        "hn:undated": ("filtered", "old_posting"), "hn:none": ("filtered", "no_job_date"),
                        "hn:new": ("scored", None), "hn:down": ("scored", None), "hn:reposted": ("scored", None),
-                       "hn:email": ("scored", None)}
+                       "hn:email": ("filtered", "no_job_date")}
     assert leads.job_date_line(rows["hn:new"]).startswith("Job posted: 20")
-    assert "direct email" in leads.job_date_line(rows["hn:email"])
-    # Drafted: a confirmed new job, or no careers page but a direct email. A page that could not be read waits.
-    assert {r["id"] for r in leads.to_draft(conn, 60, None, 24)} == {"hn:new", "hn:reposted", "hn:email"}
+    assert leads.job_date_line(rows["hn:email"]) == ""
+    # Drafted: only a confirmed new job, never just a direct email. A page that could not be read waits.
+    assert {r["id"] for r in leads.to_draft(conn, 60, None, 24)} == {"hn:new", "hn:reposted"}
+
+
+def board_job(job_id: str, title: str, posted: str, location: str = "Remote"):
+    return sources.Job(f"ashby:acme:{job_id}", "Acme", title, location, f"https://jobs.ashbyhq.com/acme/{job_id}", "d",
+                       posted)
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("https://jobs.ashbyhq.com/acme/1757f49e-7e19", ["1757f49e-7e19"]),
+    ("https://jobs.ashbyhq.com/acme/1757f49e-7... and https://jobs.ashbyhq.com/acme?utm_source=hn", ["1757f49e-7e19"]),
+    ("https://jobs.ashbyhq.com/acme/1757...", []),  # Fits two jobs, so it says nothing.
+    ("https://jobs.ashbyhq.com/acme/1757f49e", []),  # Not cut, so the job is gone.
+    ("https://jobs.ashbyhq.com/acme/...", []),
+    ("https://jobs.ashbyhq.com/acme/ and more", None),
+    ("https://jobs.ashbyhq.com/acme?utm_source=hn", None),
+    ("https://jobs.ashbyhq.com/other/1757f49e-7e19", None),
+])
+def test_linked_jobs(text, expected):
+    jobs = [board_job("1757f49e-7e19", "Engineer", hours_ago(1)), board_job("17570000-aaaa", "Engineer", hours_ago(1))]
+    found = leads.linked_jobs(("ashby", "acme"), jobs, None, text)
+    assert (found if found is None else [job.id.split(":")[-1] for job in found]) == expected
+
+
+@pytest.mark.parametrize("link,ats,slug,job_id", [
+    ("https://job-boards.greenhouse.io/acme/jobs/6226999004", "greenhouse", "acme", "6226999004"),
+    ("https://jobs.lever.co/acme/00cf447c-2d4b", "lever", "acme", "00cf447c-2d4b"),
+    ("https://apply.workable.com/acme/j/C30D246CCB/", "workable", "acme", "C30D246CCB"),
+])
+def test_linked_jobs_on_other_boards(link, ats, slug, job_id):
+    jobs = [sources.Job(f"{ats}:{slug}:{job_id}", "Acme", "Engineer", "Remote", "u", "d", None)]
+    assert leads.linked_jobs((ats, slug), jobs, link) == jobs
+    assert leads.linked_jobs((ats, slug), jobs, link.split(job_id)[0]) is None
+
+
+def test_a_new_job_the_post_does_not_mention_never_makes_it_new(tmp_path, monkeypatch):
+    """A new data engineer job once got a draft written for an agents job posted months earlier."""
+    conn = db.connect(tmp_path / "test.db")
+    for lead_id, text in (("hn:linked", "Agents: https://jobs.ashbyhq.com/acme/1757f49e-7... "
+                                        "Other roles: https://jobs.ashbyhq.com/acme?utm_source=hn"),
+                          ("hn:board", "Roles: https://jobs.ashbyhq.com/acme")):
+        add_scored(conn, lead_id, "hn", 80, db.fresh_cutoff(1))
+        conn.execute("UPDATE leads SET description = ? WHERE id = ?", (text, lead_id))
+    jobs = [board_job("1757f49e-7e19", "Software Engineer, Agents", "2026-08-11T00:18:10+00:00"),
+            board_job("90b59408-db83", "Senior Data Engineer", hours_ago(2)),
+            board_job("aaaa", "Backend Engineer", hours_ago(1), "London, UK")]
+
+    async def fetch_board(http, ats, slug, company):
+        return jobs
+
+    monkeypatch.setattr(leads.sources, "fetch_board", fetch_board)
+    assert asyncio.run(leads.check_postings(conn, None, 24)) == (1, 0)
+    row = conn.execute("SELECT * FROM leads WHERE id = 'hn:linked'").fetchone()
+    assert (row["filter_reason"], row["job_posted"][:10]) == ("old_posting", "2026-08-11")
+    drafts = leads.to_draft(conn, 60, None, 24)
+    assert [(r["id"], r["title"], r["job_url"]) for r in drafts] == [
+        ("hn:board", "Senior Data Engineer", "https://jobs.ashbyhq.com/acme/90b59408-db83")]
+    assert "Apply there: https://jobs.ashbyhq.com/acme/90b59408-db83" in leads.job_date_line(drafts[0])
 
 
 def test_posts_once_dropped_for_their_own_age_are_looked_at_again(tmp_path):

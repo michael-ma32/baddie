@@ -59,7 +59,7 @@ NON_US = re.compile(
     re.I,
 )
 US = re.compile(
-    r"united states|\busa\b|\bu\.s\.?\b|\bus\b|\bamericas\b|(?-i:,\s*(AL|AK|AZ|AR|CA|CO|CT|DC|DE|FL|GA|HI|ID|IL|IN|"
+    r"united states|north america|\busa\b|\bu\.s\.?\b|\bus\b|\bamericas\b|(?-i:,\s*(AL|AK|AZ|AR|CA|CO|CT|DC|DE|FL|GA|HI|ID|IL|IN|"
     r"IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|"
     r"VA|WA|WV|WI|WY)\b)|seattle|austin|boston|chicago|denver|los angeles|atlanta|miami",
     re.I,
