@@ -23,6 +23,44 @@ MARKETING = re.compile(
 MILITARY = re.compile(r"veteran|military|armed forces", re.I)
 NOT_VETERAN = re.compile(r"never served|no military|not an? (?:protected )?veteran|^\s*no\b", re.I)
 CITIZEN = re.compile(r"\bcitizen|permanent resident|green card|\bu\.?s\.? person\b", re.I)
+# A government security clearance, not customs or medical clearance.
+CLEARANCE = re.compile(
+    r"(?:security|secret|sci|government|federal|do[de]|public trust|active|current)\b.{0,30}\bclearance|"
+    r"\bclearance (?:level|status)|(?:level|type) of clearance|"
+    r"\b(?:hold|held|possess|have|had|get|obtain|denied) (?:an?|any) (?:\w+ )?clearance|\btop secret\b|\bts/sci\b", re.I)
+# Parts the saved clearance facts do not cover, and reversed questions such as "Would anything prevent you from
+# getting a clearance?", where "Yes" would mean the opposite.
+CLEARANCE_OTHER = re.compile(
+    r"experience|\bworked\b|understand|aware|polygraph|relocat|on-?site|in[- ]office|hybrid|veteran|authori[sz]ed|"
+    r"prevent|preclude|prohibit|barrier|\bissues?\b|\breasons?\b|concern|disqualif|ineligib|unable|unwilling|\bnot (?:able|willing|eligible)|"
+    r"affect|impact|hinder|(?:do|will|would) you (?:\w+ )?(?:need|require)|(?:dual|foreign|another|other|non-?u\.?s\.?)\b.{0,20}citizen|"
+    r"acknowledg|attest|certif|\bagree\b|\bconsent\b", re.I)
+CLEARANCE_CITIZEN = re.compile(r"citizen|u\.?s\.? person", re.I)
+GET_WORDS = (r"(?:eligib|obtain|\bget\b|acquir|willing|\bable\b|abilit|qualif|undergo|\bapply|sponsor|interested|"
+             r"comfortable|\bopen to\b)")
+CLEARANCE_GET = re.compile(GET_WORDS, re.I)
+CLEARANCE_DENIED = re.compile(r"denied|denial|revoked|suspended|rejected", re.I)
+CLEARANCE_PAST = re.compile(r"\bever\b|\bheld\b|\bhad\b|previous|\bpast\b|\bprior\b|formerly", re.I)
+CLEARANCE_HAVE = re.compile(r"\b(?:hold|have|possess|active|current|level|status|type)\b|^\W*what\b", re.I)
+CLEARANCE_HOLD_NOW = re.compile(
+    r"(?<!to )\b(?:hold|have|possess)\s+(?:an?|any|active|current|security|your)\b|"
+    r"\b(?:hold|have|possess),? or\b", re.I)
+# "Do you have a clearance or the ability to get one?" is a yes. "Do you have one, and are you willing..." is not.
+CLEARANCE_OR_GET = re.compile(rf"\bor\b(?:(?!\band\b)[^?.;]){{0,40}}{GET_WORDS}|\bor (?:can|could) you", re.I)
+NOT_YES_NO = re.compile(r"^\W*(?:what|which|how|why|when)\b", re.I)
+NO_CLEARANCE_TEXT = "I have no security clearance of any level."
+NEVER_HELD_TEXT = "I have never held a security clearance."
+NEVER_DENIED_TEXT = "I have never been denied a security clearance."
+GET_CLEARANCE_TEXT = "Yes, I am able and willing to get a security clearance. I do not hold one now."
+# Plain options first. A longer one must not claim more than the saved facts do.
+NO_CLEARANCE_OPTIONS = (
+    re.compile(r"^\s*(?:no|none)\s*[.!]?\s*$", re.I),
+    re.compile(r"^\s*(?:no|none|never)\b|\bnever\b|(?:do not|don.?t)\b.{0,20}\b(?:have|hold|possess)|"
+               r"\bno (?:active |current |security )*clearance", re.I),
+    re.compile(r"^\s*(?:n/?a|not applicable)\b", re.I))
+NO_CLEARANCE_EXTRA = re.compile(
+    r"\bbut\b|expired|inactive|lapsed|previous|\bpast\b|(?<!never )\bheld\b|answer|\bsay\b|disclose", re.I)
+YES_OPTION = re.compile(r"^\s*yes\s*[.!]?\s*$", re.I)
 CONFLICT = re.compile(
     r"related to (?:any|some)one|\brelatives?\b|familial|family members?|outside business|government official|"
     r"conflicts? of interest", re.I)
@@ -206,6 +244,64 @@ def plan_start(question: Question, facts: dict) -> str | None:
     return pick_option(question.options, TWO_WEEKS)
 
 
+def pick_can_get(options: list[str]) -> str | None:
+    """An option saying you could or would get a clearance, such as "No, but willing to obtain one", that does not
+    also claim you hold or held one."""
+    return next((option for option in options if CLEARANCE_GET.search(option) and not CLEARANCE_OTHER.search(option)
+                 and not CLEARANCE_PAST.search(option)
+                 and not re.search(r"^\s*yes\b.*\b(?:hold|have|active|current)|\bcannot\b|\bcan.t\b", option, re.I)), None)
+
+
+def plan_clearance(question: Question, facts: dict) -> str | None:
+    """Security clearance answers from saved facts: whether you hold one, could get one, ever held one, or were ever
+    denied one. None means you answer: a fact is not saved, or the question goes beyond them."""
+    label, written = question.label, question.kind in ("text", "long")
+    if CLEARANCE_OTHER.search(label) or facts.get("security_clearance") is not False:
+        return None
+    can_get = facts.get("can_get_clearance") is True
+    asks_denied, asks_past = CLEARANCE_DENIED.search(label), CLEARANCE_PAST.search(label)
+    if CLEARANCE_GET.search(label):
+        # Being able to get one, asked together with your history or with holding one now, has no single true answer.
+        if not can_get or asks_denied or asks_past:
+            return None
+        if CLEARANCE_CITIZEN.search(label) and facts.get("us_citizen") is not True:
+            return None
+        if CLEARANCE_HOLD_NOW.search(label) and not CLEARANCE_OR_GET.search(label):
+            return None
+        if written:
+            return None if NOT_YES_NO.search(label) else GET_CLEARANCE_TEXT
+        if question.kind == "yesno":
+            return "Yes"
+        return pick_option(question.options, YES_OPTION) or pick_can_get(question.options)
+    if CLEARANCE_CITIZEN.search(label):
+        return None
+    if asks_denied:
+        if facts.get("ever_denied_clearance") is not False:
+            return None
+        text = NEVER_DENIED_TEXT
+        if re.search(r"\bheld\b|\bhad\b", label, re.I):
+            if facts.get("ever_held_clearance") is not False:
+                return None
+            text = f"{NEVER_HELD_TEXT} {NEVER_DENIED_TEXT}"
+    elif asks_past:
+        if facts.get("ever_held_clearance") is not False:
+            return None
+        text = NEVER_HELD_TEXT
+    elif CLEARANCE_HAVE.search(label) or CLEARANCE.fullmatch(label.strip(" :*?")):
+        text = NO_CLEARANCE_TEXT
+    else:
+        return None
+    if written:
+        return text
+    if question.kind == "yesno":
+        return "No"
+    if text == NO_CLEARANCE_TEXT and can_get and (choice := pick_can_get(question.options)):
+        return choice
+    options = [option for option in question.options
+               if not NO_CLEARANCE_EXTRA.search(option) and not CLEARANCE_GET.search(option)]
+    return next((choice for pattern in NO_CLEARANCE_OPTIONS if (choice := pick_option(options, pattern))), None)
+
+
 def asks_about_past_work(label: str, company: str) -> bool:
     """'Have you worked at Acme?' but not 'Have you worked with MongoDB?' for a job at MongoDB."""
     if not company:
@@ -314,6 +410,9 @@ def plan_question(question: Question, facts: dict, ai_restricted: bool, has_lett
     if question.kind == "education":
         school = facts.get("education")
         return make("fill", education_value(school)) if school else needs("Education history")
+    # Before the rules for military, sponsorship, and office work, whose words also appear in clearance questions.
+    if CLEARANCE.search(label):
+        return filled(plan_clearance(question, facts), "Security clearance question")
     if MILITARY.search(label) and facts.get("veteran") is False:
         choice = pick_option(question.options, NOT_VETERAN) or (yes_no(question, False) if question.kind == "yesno" else None)
         if choice:

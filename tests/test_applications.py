@@ -138,7 +138,9 @@ def test_files():
     assert plan("Cover Letter", "file", required=False, key="cover_letter").action == "skip"
 
 
-PERSONAL_FACTS = {**FACTS, "state": "New York", "country": "United States", "us_citizen": True, "veteran": False,
+PERSONAL_FACTS = {**FACTS, "state": "New York", "country": "United States", "us_citizen": True,
+                  "security_clearance": False, "can_get_clearance": True, "ever_held_clearance": False,
+                  "ever_denied_clearance": False, "veteran": False,
                   "willing_to_work_onsite": True, "willing_to_relocate": True,
                   "start_date": "Two weeks after accepting an offer", "has_conflicts_of_interest": False, "past_employers": ["Acme"],
                   "race": "Asian", "ethnicity_detail": "Korean", "hispanic_or_latino": False,
@@ -364,12 +366,87 @@ def test_personal_fact_text_answers():
     assert personal("Are you related to anyone who currently works at Weave? If so, list their name", "text", ()).value == "No"
 
 
+@pytest.mark.parametrize("label,kind,options,value", [
+    ("Do you currently possess an active U.S. Top Secret security clearance?", "yesno", (), "No"),
+    ("If this role requires a security clearance, do you currently hold an active clearance? If yes, please select the "
+     "highest level of active clearance you currently hold.", "select",
+     ("None ", "Secret ", "Top Secret (TS) ", "Prefer not say"), "None "),
+    ("Do you have a security clearance?", "select", ("Yes", "No", "No, but I am eligible"), "No, but I am eligible"),
+    ("Do you have a security clearance?", "select", ("Yes, active", "No, not willing to obtain", "No"), "No"),
+    ("Do you hold a Confidential, Secret, or Top Secret clearance?", "select", ("Yes", "No"), "No"),
+    ("Clearance level", "select", ("Top Secret", "Not applicable", "None"), "None"),
+    ("What is your security clearance level?", "text", (), "I have no security clearance of any level."),
+    ("Please describe any active security clearance you hold", "long", (), "I have no security clearance of any level."),
+])
+def test_clearance_questions_say_none(label, kind, options, value):
+    item = personal(label, kind, options)
+    assert (item.action, item.value) == ("fill", value)
+    unsaved = {k: v for k, v in PERSONAL_FACTS.items() if k != "security_clearance"}
+    assert plan_question(Question("k", label, kind, True, list(options)), unsaved, False, False, "X").action == "needs_you"
+
+
+@pytest.mark.parametrize("label", [
+    "Are you able to obtain a security clearance?",
+    "Are you eligible to obtain and maintain a U.S. government security clearance?",
+    "Are you willing to be sponsored for a security clearance?",
+    "This role requires a Secret clearance. Are you willing to get one?",
+    "Do you have an active security clearance or the ability to get one?",
+    "Do you have, or can you obtain, a Top Secret clearance?",
+    "Are you a US citizen eligible for security clearance?",
+])
+def test_clearance_questions_about_getting_one_say_yes(label):
+    assert personal(label, "yesno", ()).value == "Yes"
+    assert personal(label, "select", ("Yes, I hold one", "No", "Yes")).value == "Yes"
+    assert personal(label, "select", ("Yes, I currently hold one", "No, but willing to obtain", "No")).value == (
+        "No, but willing to obtain")
+    assert personal(label, "text", ()).value == answers.GET_CLEARANCE_TEXT
+    unsaved = {k: v for k, v in PERSONAL_FACTS.items() if k != "can_get_clearance"}
+    assert plan_question(Question("k", label, "yesno", True, []), unsaved, False, False, "X").action == "needs_you"
+
+
+@pytest.mark.parametrize("label,fact,text", [
+    ("Have you ever held a security clearance?", "ever_held_clearance", answers.NEVER_HELD_TEXT),
+    ("Do you currently hold, or have you previously held, a security clearance?", "ever_held_clearance",
+     answers.NEVER_HELD_TEXT),
+    ("Has your security clearance ever been denied or revoked?", "ever_denied_clearance", answers.NEVER_DENIED_TEXT),
+    ("Have you ever been denied a security clearance?", "ever_denied_clearance", answers.NEVER_DENIED_TEXT),
+])
+def test_clearance_history_questions_say_no(label, fact, text):
+    assert personal(label, "yesno", ()).value == "No"
+    assert personal(label, "select", ("Yes", "No")).value == "No"
+    assert personal(label, "text", ()).value == text
+    unsaved = {k: v for k, v in PERSONAL_FACTS.items() if k != fact}
+    assert plan_question(Question("k", label, "yesno", True, []), unsaved, False, False, "X").action == "needs_you"
+
+
+@pytest.mark.parametrize("label", [
+    "Is there anything that would prevent you from obtaining a security clearance?",
+    "Are you unable to obtain a security clearance?",
+    "Do you hold dual citizenship that could limit your ability to get a security clearance?",
+    "Do you have an active security clearance, and are you willing to maintain it?",
+    "Are you able to obtain a security clearance, and have you ever been denied one?",
+    "Are you willing to work on-site and obtain a Secret clearance?",
+    "Are you willing to take a polygraph for a Top Secret clearance?",
+    "Do you understand that this role requires an active security clearance?",
+    "Have you worked on programs that required a security clearance?",
+    "I certify that I hold an active security clearance",
+])
+def test_other_clearance_questions_go_to_the_user(label):
+    for kind, options in (("yesno", ()), ("select", ("Yes", "No")), ("text", ())):
+        assert personal(label, kind, options).action == "needs_you", (label, kind)
+
+
+def test_clearance_options_that_say_more_go_to_the_user():
+    options = ("Secret", "No, but previously held one", "Prefer not to answer")
+    assert personal("What is your current security clearance?", "select", options).action == "needs_you"
+    assert personal("Describe your experience building customs clearance software", "long", ()).action != "fill"
+
+
 def test_personal_questions_stay_with_the_user_when_unsure():
     # A past employer, a skill question naming the company's product, and a missing fact all go to the user.
     assert personal("Have you ever worked at Acme before?", company="Acme").action == "needs_you"
     assert personal("Have you worked with MongoDB?", "yesno", (), company="MongoDB").action == "needs_you"
     assert personal("Describe a project related to payments", "long", ()).action == "draft"
-    assert personal("Are you a US citizen eligible for security clearance?").action == "needs_you"
     assert personal("Do you require relocation assistance?").action == "needs_you"
     assert personal("Will you need relocation support to join us?").action == "needs_you"
     no_relocate = {**PERSONAL_FACTS}

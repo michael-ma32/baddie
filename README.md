@@ -235,7 +235,7 @@ Run `uv run baddie --help` or `uv run baddie COMMAND --help` for the built-in he
 
 - **Click Submit or solve a CAPTCHA.** You do both.
 - **Invent experience.** Code rejects resume rewrites that change a metric or add a technology you have not listed.
-- **Answer legal questions or guess personal facts.** Agreements and attestations always go to your review list. Personal questions such as citizenship, state, past employment at the company, office work, veteran status, conflicts of interest, education history, and demographics such as race, gender, and pronouns are answered only from facts you saved in `answers.toml`. Remove a fact to have BADDIE ask you instead.
+- **Answer legal questions or guess personal facts.** Agreements and attestations always go to your review list. Personal questions such as citizenship, security clearance, state, past employment at the company, office work, veteran status, conflicts of interest, education history, and demographics such as race, gender, and pronouns are answered only from facts you saved in `answers.toml`. Remove a fact to have BADDIE ask you instead. Security clearance uses four facts: `security_clearance = false` (you hold none), `can_get_clearance = true` (you could get one and are willing to), `ever_held_clearance = false`, and `ever_denied_clearance = false`. Clearance questions that go beyond these, such as polygraphs or certifications, still go to you.
 - **Guess demographics.** Any demographic question not covered by `answers.toml` is declined when that option exists.
 - **Draft answers when a company restricts AI.** Those answers are flagged for you to write.
 
